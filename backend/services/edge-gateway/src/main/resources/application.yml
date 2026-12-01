@@ -1,6 +1,11 @@
+# [실시간 A-04] (구간 ②) Tomcat Acceptor가 nginx의 연결을 받아 Poller에 등록한다. 연결 칸(max-connections)이 남아 있어야 받는다.
+#   앞 A-03 nginx/nginx.conf location = /ws · 다음 A-05 nginx/nginx.conf location = /ws
+#   칸 8192와 대기 줄(accept-count) 100은 Spring Boot 기본값이라 이 파일에 없다. 웹소켓은 닫힐 때까지 칸을 쥔다.
 server.port: 8080
 spring:
   application.name: edge-gateway
+  # [실시간 A-06] Poller가 읽을 것이 생긴 연결을 실행기에 맡긴다. 이 설정이 그 실행기를 가상 스레드로 만든다.
+  #   앞 A-05 nginx/nginx.conf location = /ws · 다음 A-07 gateway/WebSocketConfig.kt#registerWebSocketHandlers
   threads.virtual.enabled: true
   cloud.gateway.server.webmvc.routes:
     - id: marketdata-api

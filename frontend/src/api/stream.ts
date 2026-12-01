@@ -41,6 +41,8 @@ const OPEN = 1
  *
  * 다시 연결: 끊기면 첫 시도는 즉시 한다. 그것도 실패하면 1초→2초→…→30초에 무작위 편차(×0.5~1)를 섞어 기다린다.
  * 실패 횟수는 열린 뒤 첫 메시지를 받았을 때 0이 된다(받자마자 끊는 서버에 즉시 재시도를 끝없이 반복하지 않게).
+ *
+ * 실시간 흐름 지도: docs/architecture/realtime-flow.md (이 파일: A-01, A-02, A-11)
  */
 export class StreamClient {
   private readonly url: string
@@ -80,6 +82,8 @@ export class StreamClient {
     this.connect()
   }
 
+  // [실시간 A-11] 화면이 구독을 요청하는 곳. subscribe(캔들)와 아래 subscribeTickers(티커)는 기억해 두고, 이미 열려 있으면 바로 보낸다.
+  //   앞 브라우저/CandleChart.tsx, MarketList.tsx의 useEffect · 다음 A-12 (열리기 전이면 connect의 onopen이 다시 보낸다)
   subscribe(market: string, unit: UnitCode) {
     const key = `${market}|${unit}`
     if (this.subs.has(key)) return
@@ -148,6 +152,10 @@ export class StreamClient {
   }
 
   private connect() {
+    // [실시간 A-01] (구간 ①) new WebSocket이 nginx와 TCP 연결을 맺는다. nginx 연결 칸 1개째를 쓴다.
+    //   앞 없음(흐름 A의 시작) · 다음 A-02 바로 아래
+    // [실시간 A-02] (구간 ①) 이어서 GET /ws에 Upgrade: websocket과 압축 제안(permessage-deflate)을 담아 보낸다. 브라우저가 알아서 한다.
+    //   앞 A-01 · 다음 A-03 nginx/nginx.conf location = /ws
     const s = this.createSocket(this.url)
     this.socket = s
     this.gotMessage = false
@@ -163,6 +171,8 @@ export class StreamClient {
       this.everOpened = true
       this.lastMessageAt = this.now() // 열린 순간부터 3초를 센다
       this.watchTimer = setInterval(() => this.checkStale(), this.checkMs)
+      // [실시간 A-11] (구간 ①) 열리면 기억해 둔 구독(subs, tickers)을 보낸다. 열리기 전에 부른 subscribe는 send가 버리므로 여기서 다시 보낸다.
+      //   앞 A-09 nginx/nginx.conf location = /ws · 다음 A-12 nginx/nginx.conf location = /ws
       for (const { market, unit } of this.subs.values()) this.send({ op: 'subscribe', market, unit })
       if (this.tickers) this.send({ op: 'subscribeTickers' })
       if (again) this.reconnectListeners.forEach((cb) => cb())

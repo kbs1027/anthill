@@ -40,6 +40,8 @@ export function MarketList({ selected, onSelect, onLoaded }: Props) {
       })
       .catch(() => !cancelled && setStatus('error'))
     const stream = sharedStream()
+    // [실시간 A-11] 종목 목록은 앱을 열면 항상 티커(전체 종목 시세)를 구독한다.
+    //   다음 브라우저/stream.ts#subscribeTickers
     stream.subscribeTickers()
     const off = stream.onTickers((items) => {
       const byMarket = new Map(items.map((t) => [t.market, t]))

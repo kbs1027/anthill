@@ -154,6 +154,8 @@ export function CandleChart({ market, unit }: { market: string; unit: UnitCode }
         else pending.push(item)
       }
     })
+    // [실시간 A-11] 차트는 지금 보고 있는 (종목, 단위)의 캔들을 구독한다.
+    //   다음 브라우저/stream.ts#subscribe
     stream.subscribe(market, unit)
 
     const load = async () => {

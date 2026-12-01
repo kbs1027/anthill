@@ -47,6 +47,8 @@ class StreamWebSocketHandler(
     private val mapper = ContractJson.mapper()
     private val sessions = ConcurrentHashMap<String, Outbox>()
 
+    // [실시간 A-10] 핸드셰이크가 끝나면 세션마다 보낼 줄(Outbox)과 보내기 전용 가상 스레드를 만든다.
+    //   앞 A-08 gateway/WebSocketConfig.kt#registerWebSocketHandlers · 다음 A-11 브라우저/stream.ts#connect onopen
     override fun afterConnectionEstablished(session: WebSocketSession) {
         sessions[session.id] = Outbox(
             ConcurrentWebSocketSessionDecorator(session, sendTimeLimitMs, bufferSizeLimit),
@@ -55,6 +57,8 @@ class StreamWebSocketHandler(
         )
     }
 
+    // [실시간 A-13] (구간 ②) 구독 메시지를 읽어 구독 목록에 넣는다. 잘못된 요청이면 error를 보내고 연결은 그대로 둔다.
+    //   앞 A-12 nginx/nginx.conf location = /ws · 다음 gateway/SubscriptionRegistry.kt#subscribe, #subscribeTickers
     override fun handleTextMessage(session: WebSocketSession, message: TextMessage) {
         try {
             val req = mapper.readTree(message.payload)

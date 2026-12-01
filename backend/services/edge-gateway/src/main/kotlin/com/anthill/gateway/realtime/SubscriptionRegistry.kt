@@ -13,6 +13,8 @@ class SubscriptionRegistry(private val maxPerSession: Int = 50) {
     private val bySession = HashMap<String, MutableSet<Pair<InstrumentId, CandleUnit>>>()
     private val tickers = HashSet<String>()
 
+    // [실시간 A-13] 캔들 구독을 (종목, 단위)마다 적는다. 세션당 50개까지.
+    //   앞 A-13 gateway/StreamWebSocketHandler.kt#handleTextMessage · 다음 없음(흐름 A의 끝)
     /** @throws IllegalArgumentException 세션의 구독 수가 한도를 넘을 때 */
     fun subscribe(session: String, i: InstrumentId, u: CandleUnit) = synchronized(lock) {
         val mine = bySession.getOrPut(session) { HashSet() }
@@ -29,6 +31,8 @@ class SubscriptionRegistry(private val maxPerSession: Int = 50) {
         byKey[key]?.let { it.remove(session); if (it.isEmpty()) byKey.remove(key) }
     }
 
+    // [실시간 A-13] 티커 구독을 적는다. 티커는 종목마다가 아니라 전체 목록 하나로 구독한다.
+    //   앞 A-13 gateway/StreamWebSocketHandler.kt#handleTextMessage · 다음 없음(흐름 A의 끝)
     fun subscribeTickers(session: String) = synchronized(lock) { tickers += session }
 
     fun remove(session: String) = synchronized(lock) {
