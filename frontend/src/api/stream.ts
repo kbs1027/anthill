@@ -42,7 +42,7 @@ const OPEN = 1
  * 다시 연결: 끊기면 첫 시도는 즉시 한다. 그것도 실패하면 1초→2초→…→30초에 무작위 편차(×0.5~1)를 섞어 기다린다.
  * 실패 횟수는 열린 뒤 첫 메시지를 받았을 때 0이 된다(받자마자 끊는 서버에 즉시 재시도를 끝없이 반복하지 않게).
  *
- * 실시간 흐름 지도: docs/architecture/realtime-flow.md (이 파일: A-01, A-02, A-11)
+ * 실시간 흐름 지도: docs/architecture/realtime-flow.md (이 파일: A-01, A-02, A-11, B-12, B-13)
  */
 export class StreamClient {
   private readonly url: string
@@ -177,6 +177,8 @@ export class StreamClient {
       if (this.tickers) this.send({ op: 'subscribeTickers' })
       if (again) this.reconnectListeners.forEach((cb) => cb())
     }
+    // [실시간 B-12] (구간 ①) 메시지가 오면 받은 시각을 적고 dispatch로 넘긴다. 첫 메시지를 받으면 실패 횟수를 0으로 되돌린다.
+    //   앞 B-11 nginx/nginx.conf location = /ws · 다음 B-13 이 파일 dispatch
     s.onmessage = (ev) => {
       if (this.socket !== s) return
       this.lastMessageAt = this.now()
@@ -249,6 +251,8 @@ export class StreamClient {
     if (s && s.readyState === OPEN) s.send(JSON.stringify(msg))
   }
 
+  // [실시간 B-13] type을 보고 candles는 캔들 리스너에, tickers는 티커 리스너에 나눠 준다.
+  //   앞 B-12 이 파일 connect onmessage · 다음 B-14 브라우저/CandleChart.tsx onCandles, MarketList.tsx onTickers
   private dispatch(data: string) {
     let msg: { type?: string; items?: unknown; message?: string }
     try {

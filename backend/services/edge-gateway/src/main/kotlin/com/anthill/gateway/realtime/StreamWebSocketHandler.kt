@@ -25,10 +25,15 @@ import java.util.logging.Logger
  * 보내기는 세션마다 자기 대기열과 가상 스레드에서 한다. 쓰기가 막힌 클라이언트(잠든 노트북, 가득 찬 TCP 버퍼)가
  * 보내는 쪽(marketdata 이벤트 처리)과 다른 세션을 붙잡지 않는다. 밀린 메시지가 [maxPending]을 넘으면 그 연결을 끊는다
  * (메시지를 버리면 마감·정정이 빠진 차트가 남으므로 끊고, 클라이언트는 다시 붙어 최신 구간을 새로 받는다).
+ * 세션은 ConcurrentWebSocketSessionDecorator로 감싸지만, 데코레이터는 다른 스레드가 이미 보내는 중일 때만
+ * [sendTimeLimitMs](5초)·[bufferSizeLimit](1MB)를 검사한다. 이 핸들러는 세션마다 보내는 스레드가 하나라 이 한도는
+ * 사실상 쓰이지 않는다. 막힌 연결을 실제로 끊는 것은 [maxPending]과 Tomcat 블로킹 쓰기 제한(기본 20초)이다.
  *
  * [heartbeatIdle](기본 1초) 동안 보낸 게 없는 연결에는 {"type":"ping"}을 보낸다([heartbeat]).
  * 브라우저는 ping이든 데이터든 3초 동안 아무것도 못 받으면 끊긴 것으로 보고 다시 연결한다(반쯤 끊긴 연결 감지).
  * pong은 받지 않는다. 죽은 연결은 쌓인 ping이 [maxPending]이나 쓰기 오류에 걸려 정리된다.
+ *
+ * 실시간 흐름 지도: docs/architecture/realtime-flow.md (이 파일: A-10, A-13, B-09, B-10)
  */
 class StreamWebSocketHandler(
     private val registry: SubscriptionRegistry,
@@ -84,6 +89,9 @@ class StreamWebSocketHandler(
 
     override fun afterConnectionClosed(session: WebSocketSession, status: CloseStatus) = forget(session.id)
 
+    // [실시간 B-09] 세션 보낼 줄에 넣고 바로 돌아온다. 밀린 게 64개(maxPending)를 넘으면 그 연결을 끊는다.
+    //   앞 B-08 gateway/GatewayFanout.kt#deliver · 다음 B-10 이 함수 안 executor 블록
+    //   lastSentAt은 소켓에 실제로 쓴 시각이 아니라 줄에 넣은 시각이다.
     /** 막히지 않는다: 세션 대기열에 넣고 바로 돌아온다. */
     fun send(sessionId: String, json: String) {
         val out = sessions[sessionId] ?: return
@@ -94,6 +102,9 @@ class StreamWebSocketHandler(
         }
         out.lastSentAt = clock.instant()
         try {
+            // [실시간 B-10] (구간 ②) 세션 전용 가상 스레드가 줄에서 차례로 꺼내 보낸다. Tomcat이 압축해 소켓에 쓴다.
+            //   앞 B-09 · 다음 B-11 nginx/nginx.conf location = /ws
+            //   소켓이 막히면 여기서 기다리다 20초(Tomcat 블로킹 쓰기 제한 기본값) 뒤 오류가 나고 drop으로 끊는다.
             out.executor.execute {
                 try {
                     out.session.sendMessage(TextMessage(json))

@@ -19,6 +19,8 @@ class EventInbox(handlers: List<EventHandler<*>>, private val mapper: JsonMapper
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<UUID, Boolean>) = size > remember
     }
 
+    // [실시간 B-07] 이미 처리한 eventId는 거르고, type에 맞는 핸들러에 넘긴다. 다른 서비스도 같은 코드로 이벤트를 받는다.
+    //   앞 B-06 gateway/EventsController.kt#receive · 다음 B-07 gateway/EventsController.kt#CandleUpdateHandler, #TickerUpdateHandler
     fun accept(batch: List<EventEnvelope>): InboxResult {
         var handled = 0
         var duplicates = 0

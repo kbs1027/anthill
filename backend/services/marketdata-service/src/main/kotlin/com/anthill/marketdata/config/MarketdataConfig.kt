@@ -189,6 +189,9 @@ class LiveTickSchedule(
     private val tracker: StreamStatusTracker,
     private val clock: Clock,
 ) {
+    // [실시간 B-01] 1초마다 LivePublisher.tick을 부른다. 매초 시세 흐름의 시작이다.
+    //   앞 없음(흐름 B의 시작) · 다음 B-02 marketdata/LivePublisher.kt#tick
+    //   anthill.jobs.enabled=true일 때만 이 빈이 생긴다.
     @Scheduled(fixedRate = 1000)
     fun tick() = publisher.tick()
 

@@ -43,6 +43,8 @@ export function MarketList({ selected, onSelect, onLoaded }: Props) {
     // [실시간 A-11] 종목 목록은 앱을 열면 항상 티커(전체 종목 시세)를 구독한다.
     //   다음 브라우저/stream.ts#subscribeTickers
     stream.subscribeTickers()
+    // [실시간 B-14] 받은 티커로 목록의 가격·등락률·거래대금을 바꾼다.
+    //   앞 B-13 브라우저/stream.ts#dispatch · 다음 없음(흐름 B의 끝)
     const off = stream.onTickers((items) => {
       const byMarket = new Map(items.map((t) => [t.market, t]))
       setMarkets((prev) =>

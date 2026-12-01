@@ -17,6 +17,8 @@ anthill:
     UPBIT: 1
     BINANCE: 4
   live.close-grace: 10s
+  # [실시간 B-03] chart.* 이벤트를 받는 곳(게이트웨이 /internal/events). 컨테이너 실행에서는 backend/docker-compose.yml이 덮어쓴다.
+  #   앞 B-02 marketdata/LivePublisher.kt#tick · 다음 B-04 event-bus/HttpEventTransport.kt#Lane.loop
   events.subscribers:
     - types: [ "chart." ]
       url: http://localhost:8080/internal/events

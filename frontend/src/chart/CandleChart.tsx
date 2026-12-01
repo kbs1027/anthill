@@ -147,6 +147,8 @@ export function CandleChart({ market, unit }: { market: string; unit: UnitCode }
     chart.applyOptions({ timeScale: { timeVisible: MINUTE_UNITS.has(unit), barSpacing: BAR_SPACING } })
     candles.priceScale().applyOptions({ autoScale: true })
 
+    // [실시간 B-14] 이 차트의 (종목, 단위) 캔들만 골라 화면에 반영한다. 첫 REST 응답 전에 온 것은 pending에 모았다가 반영한다.
+    //   앞 B-13 브라우저/stream.ts#dispatch · 다음 없음(흐름 B의 끝)
     const offCandles = stream.onCandles((items) => {
       for (const item of items) {
         if (item.market !== market || item.unit !== unit) continue

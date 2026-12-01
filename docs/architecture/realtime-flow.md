@@ -87,7 +87,33 @@ flowchart LR
 
 ### 흐름 B: 매초 시세 전달
 
-다음 차례에 채운다.
+marketdata가 1초마다 바뀐 시세를 모아 게이트웨이로 보내고(구간 ③), 게이트웨이가 연결마다 나눠 nginx 터널(②)과 브라우저(①)로 내려보낸다.
+
+| 번호표 | 일어나는 일 | 번호표가 있는 곳 |
+|---|---|---|
+| `[실시간 B-01]` | 1초마다 `LivePublisher.tick`을 부른다 | marketdata/MarketdataConfig.kt#LiveTickSchedule.tick |
+| `[실시간 B-02]` | 바뀐 캔들·정정·티커를 `chart.*` 이벤트로 만든다. 바뀐 게 없으면 아무것도 내지 않는다 | marketdata/LivePublisher.kt#tick |
+| `[실시간 B-03]` | 이벤트를 봉투로 싸서 받는 곳의 큐에 넣고 바로 돌아온다. 받는 곳은 설정이 정한다 | event-bus/HttpEventTransport.kt#publish, marketdata/application.yml `events.subscribers`, backend/docker-compose.yml |
+| `[실시간 B-04]` | 받는 곳 전용 가상 스레드가 200ms마다 큐를 비워 한 묶음으로 만든다 | event-bus/HttpEventTransport.kt#Lane.loop |
+| `[실시간 B-05]` | (구간 ③) 묶음을 JSON 배열로 POST 한다. 끝내 실패하면 버린다 | event-bus/HttpEventTransport.kt#Lane.deliver |
+| `[실시간 B-06]` | (구간 ③) 게이트웨이가 묶음을 받는다. `batch` 블록이 끝날 때 한 번에 내보낸다 | gateway/EventsController.kt#receive |
+| `[실시간 B-07]` | 중복을 거르고, 핸들러가 `GatewayFanout`의 묶음에 모은다 | event-bus/EventInbox.kt#accept, gateway/EventsController.kt 핸들러, gateway/GatewayFanout.kt#onCandle |
+| `[실시간 B-08]` | 세션마다 보낼 메시지를 만든다 | gateway/GatewayFanout.kt#deliver |
+| `[실시간 B-09]` | 세션 보낼 줄에 넣고 바로 돌아온다. 64개 넘게 밀리면 끊는다 | gateway/StreamWebSocketHandler.kt#send |
+| `[실시간 B-10]` | (구간 ②) 세션 전용 가상 스레드가 꺼내 보낸다. Tomcat이 압축해 소켓에 쓴다 | gateway/StreamWebSocketHandler.kt#send 안 executor 블록 |
+| `[실시간 B-11]` | (구간 ② → ①) 터널이 바이트를 브라우저로 옮긴다 | nginx/nginx.conf `location = /ws` |
+| `[실시간 B-12]` | (구간 ①) 받은 시각을 적고 `dispatch`로 넘긴다 | 브라우저/stream.ts#connect onmessage |
+| `[실시간 B-13]` | type을 보고 리스너에 나눠 준다 | 브라우저/stream.ts#dispatch |
+| `[실시간 B-14]` | 차트와 종목 목록이 값을 반영한다 | 브라우저/CandleChart.tsx onCandles, MarketList.tsx onTickers |
+
+알아 둘 사실:
+
+- **1초와 200ms.** 이벤트는 1초마다 만들어지지만(B-01), 보내는 쪽은 200ms마다 큐를 비운다(B-04). 그래서 대개는 1초에 POST 하나지만, 한 tick의 이벤트가 두 POST로 나뉠 수 있다. 그러면 그 초에는 세션마다 메시지가 두 번 나간다.
+- **재시도와 버리기.** POST가 실패하면 200·400·800ms 쉬고 다시 보낸다(처음 1번 + 재시도 3번, 한 번에 5초 제한). 그래도 안 되면 버리고 `anthill.events.dropped`를 올린다. 큐에는 크기 제한이 없다.
+- **JSON을 몇 번 만드나.** tickers JSON은 묶음마다 한 번 만들어 모든 세션이 같이 쓴다. candles JSON은 세션마다 구독이 달라서 따로 만든다. 압축은 Tomcat이 세션마다 따로 한다.
+- **보내기를 나누는 이유.** `send`(B-09)는 줄에 넣기만 하고 돌아온다. 실제로 쓰는 것은 세션마다 하나씩 있는 가상 스레드다(B-10). 그래서 느린 브라우저 하나가 다른 세션이나 marketdata의 POST 처리를 붙잡지 않는다.
+- **막힌 연결을 끊는 것.** 세션은 `ConcurrentWebSocketSessionDecorator`(5초·1MB 한도)로 감싸여 있지만, 이 데코레이터는 다른 스레드가 이미 보내는 중일 때만 한도를 검사한다(Spring Framework 7.0.10). 세션마다 보내는 스레드가 하나라 사실상 쓰이지 않는다. 실제로 끊는 것은 밀린 메시지 64개(`maxPending`)와 Tomcat 블로킹 쓰기 제한(기본 20초, `org.apache.tomcat.websocket.BLOCKING_SEND_TIMEOUT`)이다.
+- **nginx는 쌓아 두지 않는다.** 터널 버퍼는 방향마다 하나(`proxy_buffer_size`, 메모리 페이지 1개)다. 브라우저가 못 받으면 nginx는 게이트웨이 쪽에서 더 읽지 않고, 그 압력이 커널 TCP 버퍼를 거쳐 게이트웨이의 쓰기(B-10)까지 전달된다.
 
 ### 흐름 C: 생존 신호, 끊김 감지, 다시 연결
 
