@@ -8,6 +8,8 @@ import org.springframework.scheduling.annotation.Scheduled
  * 250ms면 공백이 최대 약 1.25초라 3초 판정까지 여유가 있다.
  */
 class HeartbeatTicker(private val handler: StreamWebSocketHandler) {
+    // [실시간 C-01] 250ms마다 heartbeat를 부른다. 생존 신호 흐름의 시작이다.
+    //   앞 없음(흐름 C의 시작) · 다음 C-02 gateway/StreamWebSocketHandler.kt#heartbeat
     @Scheduled(fixedRate = 250)
     fun tick() = handler.heartbeat()
 }

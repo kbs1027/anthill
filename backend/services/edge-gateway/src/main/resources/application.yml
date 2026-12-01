@@ -7,6 +7,8 @@ spring:
   # [실시간 A-06] Poller가 읽을 것이 생긴 연결을 실행기에 맡긴다. 이 설정이 그 실행기를 가상 스레드로 만든다.
   #   앞 A-05 nginx/nginx.conf location = /ws · 다음 A-07 gateway/WebSocketConfig.kt#registerWebSocketHandlers
   threads.virtual.enabled: true
+  # [실시간 C-10] (구간 ⑤) /api 아래 요청을 marketdata로 넘기는 라우트.
+  #   앞 C-10 nginx/nginx.conf location /api/ · 다음 없음(흐름 C의 끝. marketdata의 REST가 답한다)
   cloud.gateway.server.webmvc.routes:
     - id: marketdata-api
       uri: ${anthill.marketdata.url}

@@ -42,7 +42,7 @@ const OPEN = 1
  * 다시 연결: 끊기면 첫 시도는 즉시 한다. 그것도 실패하면 1초→2초→…→30초에 무작위 편차(×0.5~1)를 섞어 기다린다.
  * 실패 횟수는 열린 뒤 첫 메시지를 받았을 때 0이 된다(받자마자 끊는 서버에 즉시 재시도를 끝없이 반복하지 않게).
  *
- * 실시간 흐름 지도: docs/architecture/realtime-flow.md (이 파일: A-01, A-02, A-11, B-12, B-13)
+ * 실시간 흐름 지도: docs/architecture/realtime-flow.md (이 파일: A-01, A-02, A-11, B-12, B-13, C-03 ~ C-08)
  */
 export class StreamClient {
   private readonly url: string
@@ -123,6 +123,8 @@ export class StreamClient {
     }
   }
 
+  // [실시간 C-06] 다른 계기 3: 네트워크가 돌아왔다(online). 기다리지 않고 바로 다시 연결한다.
+  //   앞 이 파일 sharedStream의 online 리스너 · 다음 C-08 이 파일 connect
   /** 기다리지 않고 지금 소켓을 버린 뒤 바로 다시 연결한다. 네트워크가 돌아왔을 때(online) 부른다. */
   reconnectNow(reason: ReconnectReason = 'online') {
     if (this.closed) return
@@ -132,6 +134,8 @@ export class StreamClient {
     this.connect()
   }
 
+  // [실시간 C-06] 다른 계기 4: 탭이 다시 보인다(visibilitychange). 잠자기에서 깨어난 경우를 바로 잡아낸다.
+  //   앞 이 파일 sharedStream의 visibilitychange 리스너 · 다음 C-05 이 파일 checkStale, C-08 이 파일 connect
   /** 지금 확인한다: 열려 있으면 무소식인지 보고, 다시 연결을 기다리는 중이면 기다리지 않고 연결한다. 탭이 다시 보일 때 부른다. */
   checkNow() {
     if (this.closed) return
@@ -159,6 +163,8 @@ export class StreamClient {
     const s = this.createSocket(this.url)
     this.socket = s
     this.gotMessage = false
+    // [실시간 C-06] 다른 계기 2: 5초(connectTimeoutMs) 안에 열리지 않으면 버린다(connect-timeout).
+    //   앞 A-01 바로 위 · 다음 C-07 이 파일 discard, scheduleReconnect
     this.connectTimer = setTimeout(() => {
       if (this.socket !== s) return
       this.discard()
@@ -169,18 +175,24 @@ export class StreamClient {
       this.clearConnectTimer()
       const again = this.everOpened
       this.everOpened = true
+      // [실시간 C-04] 열리면 받은 시각을 지금으로 두고, 0.5초(checkMs)마다 checkStale을 도는 타이머를 건다.
+      //   앞 A-09 nginx/nginx.conf location = /ws · 다음 C-05 이 파일 checkStale
       this.lastMessageAt = this.now() // 열린 순간부터 3초를 센다
       this.watchTimer = setInterval(() => this.checkStale(), this.checkMs)
       // [실시간 A-11] (구간 ①) 열리면 기억해 둔 구독(subs, tickers)을 보낸다. 열리기 전에 부른 subscribe는 send가 버리므로 여기서 다시 보낸다.
       //   앞 A-09 nginx/nginx.conf location = /ws · 다음 A-12 nginx/nginx.conf location = /ws
       for (const { market, unit } of this.subs.values()) this.send({ op: 'subscribe', market, unit })
       if (this.tickers) this.send({ op: 'subscribeTickers' })
+      // [실시간 C-08] 다시 열린 것이면(두 번째 열림부터) onReconnect 리스너를 부른다. 구독은 바로 위에서 다시 보냈다(A-11).
+      //   앞 C-07 이 파일 scheduleReconnect · 다음 C-09 브라우저/CandleChart.tsx, MarketList.tsx의 onReconnect
       if (again) this.reconnectListeners.forEach((cb) => cb())
     }
     // [실시간 B-12] (구간 ①) 메시지가 오면 받은 시각을 적고 dispatch로 넘긴다. 첫 메시지를 받으면 실패 횟수를 0으로 되돌린다.
     //   앞 B-11 nginx/nginx.conf location = /ws · 다음 B-13 이 파일 dispatch
     s.onmessage = (ev) => {
       if (this.socket !== s) return
+      // [실시간 C-03] ping도 시세도 받은 시각에 적는다. 이 시각으로 C-05가 끊김을 판단한다.
+      //   앞 C-02 gateway/StreamWebSocketHandler.kt#heartbeat · 다음 C-03 이 파일 dispatch(ping은 거기서 버린다)
       this.lastMessageAt = this.now()
       if (!this.gotMessage) {
         this.gotMessage = true
@@ -189,6 +201,8 @@ export class StreamClient {
       this.dispatch(ev.data)
     }
     s.onerror = () => {} // 이어서 onclose가 온다
+    // [실시간 C-06] 다른 계기 1: 소켓이 닫혔다(closed). 게이트웨이 재시작, 게이트웨이가 끊음(D-07), 네트워크 끊김 등.
+    //   앞 없음(브라우저가 알려 준다) · 다음 C-07 이 파일 discard, scheduleReconnect
     s.onclose = () => {
       if (this.socket !== s) return
       this.discard()
@@ -196,6 +210,8 @@ export class StreamClient {
     }
   }
 
+  // [실시간 C-05] 끊김을 판단하는 곳. 3초 무소식이면 반쯤 끊긴 것으로 보고 다시 연결한다(이유 stale).
+  //   앞 C-04 이 파일 connect onopen, C-06 이 파일 checkNow · 다음 C-07 이 파일 discard, scheduleReconnect
   /** 열린 소켓이 [staleMs] 넘게 아무것도 못 받았으면 버리고 다시 연결한다. */
   private checkStale() {
     const s = this.socket
@@ -205,6 +221,8 @@ export class StreamClient {
     this.scheduleReconnect('stale')
   }
 
+  // [실시간 C-07] 다시 연결하기 전에 옛 소켓을 버린다.
+  //   앞 C-05 이 파일 checkStale, C-06 계기들 · 다음 C-07 이 파일 scheduleReconnect
   /** 지금 소켓을 버린다. 핸들러를 먼저 떼므로 늦게 오는 onclose·onmessage가 아무것도 하지 않는다. */
   private discard() {
     this.clearConnectTimer()
@@ -224,6 +242,9 @@ export class StreamClient {
     }
   }
 
+  // [실시간 C-07] 기다린 뒤 connect를 부른다. 첫 시도는 0초, 그 뒤 1→2→…→30초에 ×0.5~1 무작위를 곱한다.
+  //   앞 이 파일 discard · 다음 C-08 이 파일 connect(A-01부터 같은 길)
+  //   첫 시도가 0초라 게이트웨이가 재시작되면 모든 탭이 같은 순간에 다시 붙는다.
   private scheduleReconnect(reason: ReconnectReason) {
     if (this.closed || this.timer) return
     console.info('[stream] reconnect', reason)
@@ -260,6 +281,8 @@ export class StreamClient {
     } catch {
       return
     }
+    // [실시간 C-03] ping은 살아 있다는 신호일 뿐이라 화면에 넘기지 않고 버린다.
+    //   앞 C-03 이 파일 connect onmessage · 다음 없음(끊김 판단은 C-05가 따로 한다)
     if (msg.type === 'ping') return // 살아 있다는 신호일 뿐이다(받은 시각은 onmessage에서 이미 적었다)
     if (msg.type === 'candles') this.candleListeners.forEach((cb) => cb(msg.items as StreamCandleItem[]))
     else if (msg.type === 'tickers') this.tickerListeners.forEach((cb) => cb(msg.items as StreamTickerItem[]))
@@ -278,6 +301,8 @@ export function sharedStream(): StreamClient {
     const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:'
     const client = new StreamClient(`${scheme}//${location.host}/ws`)
     shared = client
+    // [실시간 C-06] 브라우저 이벤트(online, visibilitychange)를 다시 연결하는 계기 3, 4에 잇는다.
+    //   다음 C-06 이 파일 reconnectNow, checkNow
     window.addEventListener('online', () => client.reconnectNow('online'))
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') client.checkNow()

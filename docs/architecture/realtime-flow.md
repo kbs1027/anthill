@@ -117,7 +117,29 @@ marketdata가 1초마다 바뀐 시세를 모아 게이트웨이로 보내고(�
 
 ### 흐름 C: 생존 신호, 끊김 감지, 다시 연결
 
-다음 차례에 채운다.
+두 갈래다. 게이트웨이는 보낼 것이 없는 연결에 "살아 있다" 신호(ping)를 보내고(C-01 ~ C-03), 브라우저는 일정 시간 아무것도 못 받거나 다른 계기가 생기면 연결을 버리고 다시 붙는다(C-04 ~ C-08). 다시 붙은 뒤에는 끊긴 동안 놓친 값을 REST로 채운다(C-09, C-10).
+
+| 번호표 | 일어나는 일 | 번호표가 있는 곳 |
+|---|---|---|
+| `[실시간 C-01]` | 250ms마다 `heartbeat`를 부른다 | gateway/HeartbeatTicker.kt#tick |
+| `[실시간 C-02]` | 1초 넘게 보낼 줄에 넣은 게 없는 세션에 ping을 넣는다. 그다음은 B-09 → B-11과 같은 길 | gateway/StreamWebSocketHandler.kt#heartbeat |
+| `[실시간 C-03]` | ping도 시세도 받은 시각에 적고, ping은 화면에 넘기지 않고 버린다 | 브라우저/stream.ts#connect onmessage, #dispatch |
+| `[실시간 C-04]` | 열리면 0.5초마다 `checkStale`을 도는 타이머를 건다 | 브라우저/stream.ts#connect onopen |
+| `[실시간 C-05]` | 3초 무소식이면 반쯤 끊긴 것으로 보고 다시 연결한다(이유 `stale`) | 브라우저/stream.ts#checkStale |
+| `[실시간 C-06]` | 다른 계기: 소켓 닫힘(`closed`), 5초 안에 안 열림(`connect-timeout`), 네트워크 돌아옴(`online`), 탭이 다시 보임(`visibilitychange`) | 브라우저/stream.ts#connect onclose·connectTimer, #reconnectNow, #checkNow, #sharedStream |
+| `[실시간 C-07]` | 옛 소켓을 버리고, 기다린 뒤 `connect`를 부른다 | 브라우저/stream.ts#discard, #scheduleReconnect |
+| `[실시간 C-08]` | 다시 열리면 A-01부터 같은 길. 구독을 다시 보내고(A-11), 두 번째 열림부터 `onReconnect`를 부른다 | 브라우저/stream.ts#connect onopen |
+| `[실시간 C-09]` | 화면이 끊긴 동안 놓친 값을 REST로 다시 받는다 | 브라우저/CandleChart.tsx, MarketList.tsx의 onReconnect |
+| `[실시간 C-10]` | (구간 ⑤) REST 길: `fetch` → nginx `/api/` → 게이트웨이 라우트 → marketdata | 브라우저/client.ts#getJson, nginx/nginx.conf `location /api/`, gateway/application.yml 라우트 |
+
+알아 둘 사실:
+
+- **왜 250ms마다 보나.** 게이트웨이가 1초마다 확인하면 정상일 때도 메시지 사이가 2초까지 벌어질 수 있어 브라우저의 3초 판정에 너무 가깝다. 250ms마다 보면 사이가 많아야 약 1.25초다.
+- **ping은 줄에 넣은 시각으로 고른다.** `lastSentAt`은 소켓에 실제로 쓴 시각이 아니라 보낼 줄에 넣은 시각이다. 보내기가 막힌 세션은 시세가 계속 줄에 들어가므로 ping을 받지 않는다. 그런 세션은 밀린 메시지 64개나 Tomcat 20초 제한으로 정리된다(흐름 D).
+- **pong은 없다.** 게이트웨이는 브라우저의 응답을 기다리지 않는다. 끊김 판단은 브라우저가 한다.
+- **시각을 비교한다.** 백그라운드 탭에서는 브라우저가 타이머를 늦게 돌리는데, `checkStale`은 타이머 횟수가 아니라 "지금 시각 − 마지막으로 받은 시각"을 보므로 잘못 판단하지 않는다.
+- **다시 연결 간격.** 첫 시도는 즉시(0초), 그 뒤 1 → 2 → 4 … 30초에 ×0.5~1 무작위를 곱한다. 실패 횟수는 연결이 열린 뒤 첫 메시지를 받아야 0이 된다(받자마자 끊는 서버에 즉시 재시도를 끝없이 반복하지 않게). 첫 시도가 0초라, 게이트웨이가 재시작되면 모든 탭이 같은 순간에 다시 붙는다.
+- **REST 길(구간 ⑤).** nginx의 `/api/`에는 `proxy_http_version`이 없어 기본 1.0이고 upstream keepalive도 없다. 그래서 요청마다 nginx → 게이트웨이 TCP 연결을 새로 열고 닫는다. 재연결 폭주는 곧 REST 폭주이기도 하다.
 
 ### 흐름 D: 구독 바꾸기, 연결 닫기
 

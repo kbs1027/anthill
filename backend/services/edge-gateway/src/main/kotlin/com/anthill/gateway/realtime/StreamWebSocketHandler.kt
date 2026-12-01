@@ -29,11 +29,11 @@ import java.util.logging.Logger
  * [sendTimeLimitMs](5초)·[bufferSizeLimit](1MB)를 검사한다. 이 핸들러는 세션마다 보내는 스레드가 하나라 이 한도는
  * 사실상 쓰이지 않는다. 막힌 연결을 실제로 끊는 것은 [maxPending]과 Tomcat 블로킹 쓰기 제한(기본 20초)이다.
  *
- * [heartbeatIdle](기본 1초) 동안 보낸 게 없는 연결에는 {"type":"ping"}을 보낸다([heartbeat]).
+ * [heartbeatIdle](기본 1초) 동안 보낼 줄에 넣은 게 없는 연결에는 {"type":"ping"}을 보낸다([heartbeat]).
  * 브라우저는 ping이든 데이터든 3초 동안 아무것도 못 받으면 끊긴 것으로 보고 다시 연결한다(반쯤 끊긴 연결 감지).
- * pong은 받지 않는다. 죽은 연결은 쌓인 ping이 [maxPending]이나 쓰기 오류에 걸려 정리된다.
+ * pong은 받지 않는다. 죽은 연결은 쌓인 ping이 [maxPending]이나 쓰기 오류(Tomcat 블로킹 쓰기 제한 기본 20초)에 걸려 정리된다.
  *
- * 실시간 흐름 지도: docs/architecture/realtime-flow.md (이 파일: A-10, A-13, B-09, B-10)
+ * 실시간 흐름 지도: docs/architecture/realtime-flow.md (이 파일: A-10, A-13, B-09, B-10, C-02)
  */
 class StreamWebSocketHandler(
     private val registry: SubscriptionRegistry,
@@ -120,7 +120,10 @@ class StreamWebSocketHandler(
         }
     }
 
-    /** [heartbeatIdle] 넘게 보낸 게 없는 세션에 ping을 보낸다. 데이터가 계속 가는 세션에는 보내지 않는다. */
+    // [실시간 C-02] ping을 넣을 세션을 고른다. 넣은 ping은 시세와 같은 길(B-09 → B-11)로 간다.
+    //   앞 C-01 gateway/HeartbeatTicker.kt#tick · 다음 C-03 브라우저/stream.ts#connect onmessage
+    //   보내기가 막힌 세션은 시세가 계속 줄에 들어가므로 ping을 받지 않는다.
+    /** [heartbeatIdle] 넘게 보낼 줄에 넣은 게 없는 세션에 ping을 보낸다. 데이터가 계속 가는 세션에는 보내지 않는다. */
     fun heartbeat() {
         val now = clock.instant()
         for ((id, out) in sessions) {

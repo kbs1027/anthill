@@ -202,6 +202,8 @@ export function CandleChart({ market, unit }: { market: string; unit: UnitCode }
     }
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange)
 
+    // [실시간 C-09] 다시 붙으면 끊긴 동안 놓친 캔들을 REST로 다시 받아 지금 차트와 합친다(mergeLatest).
+    //   앞 C-08 브라우저/stream.ts#connect onopen · 다음 C-10 브라우저/client.ts#getJson
     const offReconnect = stream.onReconnect(async () => {
       if (!ready) return
       try {
