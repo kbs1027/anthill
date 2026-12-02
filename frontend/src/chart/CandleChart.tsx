@@ -147,6 +147,8 @@ export function CandleChart({ market, unit }: { market: string; unit: UnitCode }
     chart.applyOptions({ timeScale: { timeVisible: MINUTE_UNITS.has(unit), barSpacing: BAR_SPACING } })
     candles.priceScale().applyOptions({ autoScale: true })
 
+    // [실시간 B-14] 이 차트의 (종목, 단위) 캔들만 골라 화면에 반영한다. 첫 REST 응답 전에 온 것은 pending에 모았다가 반영한다.
+    //   앞 B-13 브라우저/stream.ts#dispatch · 다음 없음(흐름 B의 끝)
     const offCandles = stream.onCandles((items) => {
       for (const item of items) {
         if (item.market !== market || item.unit !== unit) continue
@@ -154,6 +156,8 @@ export function CandleChart({ market, unit }: { market: string; unit: UnitCode }
         else pending.push(item)
       }
     })
+    // [실시간 A-11] 차트는 지금 보고 있는 (종목, 단위)의 캔들을 구독한다.
+    //   다음 브라우저/stream.ts#subscribe
     stream.subscribe(market, unit)
 
     const load = async () => {
@@ -198,6 +202,8 @@ export function CandleChart({ market, unit }: { market: string; unit: UnitCode }
     }
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange)
 
+    // [실시간 C-09] 다시 붙으면 끊긴 동안 놓친 캔들을 REST로 다시 받아 지금 차트와 합친다(mergeLatest).
+    //   앞 C-08 브라우저/stream.ts#connect onopen · 다음 C-10 브라우저/client.ts#getJson
     const offReconnect = stream.onReconnect(async () => {
       if (!ready) return
       try {
@@ -213,6 +219,9 @@ export function CandleChart({ market, unit }: { market: string; unit: UnitCode }
     })
 
     void load()
+    // [실시간 D-01] 종목이나 단위를 바꾸면 React가 이 정리 함수를 부른다. 리스너를 떼고 옛 (종목, 단위) 구독을 푼다.
+    //   앞 없음(흐름 D의 시작. 사용자가 종목·단위를 바꿈) · 다음 D-02 브라우저/stream.ts#unsubscribe
+    //   이어서 새 (종목, 단위)로 이 효과가 다시 돌며 A-11로 새로 구독한다.
     return () => {
       cancelled = true
       offCandles()

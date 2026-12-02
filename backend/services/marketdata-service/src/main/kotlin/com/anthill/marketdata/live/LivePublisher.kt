@@ -27,6 +27,8 @@ class LivePublisher(
         deleted.forEach { corrections += CandleUpdateEvent(i, u, it, null, CandleState.REMOVED) }
     }
 
+    // [실시간 B-02] 바뀐 캔들·정정·티커를 이벤트로 만들어 publisher.publish에 넘긴다.
+    //   앞 B-01 marketdata/MarketdataConfig.kt#LiveTickSchedule.tick · 다음 B-03 event-bus/HttpEventTransport.kt#publish
     fun tick() {
         book.sweep(clock.instant())
         book.drainUpdates().forEach {

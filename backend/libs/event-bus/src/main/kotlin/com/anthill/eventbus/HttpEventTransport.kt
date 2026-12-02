@@ -17,7 +17,10 @@ data class Subscriber(val types: List<String>, val url: URI)
 
 /**
  * 1단계 전송: 받는 곳마다 큐 하나와 스레드 하나를 두고 [flushInterval]마다 쌓인 이벤트를 JSON 배열로 POST 한다.
- * 스레드가 하나라 받는 곳별 순서가 지켜진다. 실패하면 [maxRetries]번 재시도하고, 그래도 안 되면 버린 뒤 [onDropped]로 알린다.
+ * 스레드가 하나라 받는 곳별 순서가 지켜진다. 실패하면 처음 1번에 더해 [maxRetries]번 다시 보낸다
+ * (200·400·800ms 쉼, 한 번에 5초 제한). 그래도 안 되면 버린 뒤 [onDropped]로 알린다. 큐에는 크기 제한이 없다.
+ *
+ * 실시간 흐름 지도: docs/architecture/realtime-flow.md (이 파일: B-03, B-04, B-05. 흐름 E의 E-02도 이 코드로 보낸다)
  */
 class HttpEventTransport(
     private val producer: String,
@@ -34,6 +37,8 @@ class HttpEventTransport(
     private val log = Logger.getLogger(HttpEventTransport::class.java.name)
     private val lanes = subscribers.map { Lane(it) }
 
+    // [실시간 B-03] 이벤트를 봉투(EventEnvelope)로 싸서, type 접두어가 맞는 받는 곳의 큐에 넣고 바로 돌아온다.
+    //   앞 B-02 marketdata/LivePublisher.kt#tick · 다음 B-04 이 파일 Lane.loop
     override fun publish(type: String, key: String, payload: Any) {
         val targets = lanes.filter { lane -> lane.subscriber.types.any { type.startsWith(it) } }
         if (targets.isEmpty()) return
@@ -50,6 +55,9 @@ class HttpEventTransport(
         @Volatile private var running = true
         private val worker = Thread.ofVirtual().name("events->${subscriber.url}").start { loop() }
 
+        // [실시간 B-04] 받는 곳 전용 가상 스레드가 200ms(flushInterval)마다 큐를 비워 한 묶음으로 만든다.
+        //   앞 B-03 이 파일 publish · 다음 B-05 이 파일 Lane.deliver
+        //   한 tick의 이벤트가 두 묶음으로 나뉘거나, 재시도로 늦어지면 여러 tick이 한 묶음에 합쳐질 수 있다.
         private fun loop() {
             while (running) {
                 try {
@@ -63,6 +71,8 @@ class HttpEventTransport(
             }
         }
 
+        // [실시간 B-05] (구간 ③) 묶음을 JSON 배열 하나로 POST 한다. 끝내 실패하면 버리고 onDropped로 알린다(메트릭 anthill.events.dropped).
+        //   앞 B-04 이 파일 Lane.loop · 다음 B-06 gateway/EventsController.kt#receive
         private fun deliver(batch: List<EventEnvelope>) {
             val body = mapper.writeValueAsString(batch)
             for (attempt in 0..maxRetries) {

@@ -1,0 +1,31 @@
+{
+  "mode": "after",
+  "startedAt": "2026-12-02T03:33:13.890Z",
+  "steps": [
+    {
+      "n": "01",
+      "name": "first-screen",
+      "status": "pass",
+      "shot": "01-first-screen.png"
+    },
+    {
+      "n": "02",
+      "name": "live-30s",
+      "status": "pass",
+      "shot": "02-live-30s.png"
+    },
+    {
+      "n": "03",
+      "name": "switch-market",
+      "status": "pass",
+      "shot": "03-switch-market.png"
+    },
+    {
+      "n": "04",
+      "name": "nginx-test",
+      "status": "pass"
+    }
+  ],
+  "pageErrors": [],
+  "finishedAt": "2026-12-02T03:34:10.688Z"
+}

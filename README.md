@@ -3,6 +3,7 @@
 일반 시민을 위한 모의 투자 서비스. 1단계는 **차트**다: 업비트와 모든 단위(1·3·5·10·15·30·60·240분, 일·주·월)에서 같은 캔들을 그리고, 진행 중인 캔들을 1초마다 움직인다.
 
 - 구조 보고서: [`docs/architecture/2026-11-05-phase1-architecture.html`](docs/architecture/2026-11-05-phase1-architecture.html)
+- 실시간 시세 흐름 지도: [`docs/architecture/realtime-flow.md`](docs/architecture/realtime-flow.md). 코드의 `[실시간 A-01]` 같은 번호표 주석을 순서대로 모은 목차
 
 ## 저장소 구조
 

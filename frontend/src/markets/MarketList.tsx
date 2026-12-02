@@ -40,7 +40,11 @@ export function MarketList({ selected, onSelect, onLoaded }: Props) {
       })
       .catch(() => !cancelled && setStatus('error'))
     const stream = sharedStream()
+    // [실시간 A-11] 종목 목록은 앱을 열면 항상 티커(전체 종목 시세)를 구독한다.
+    //   다음 브라우저/stream.ts#subscribeTickers
     stream.subscribeTickers()
+    // [실시간 B-14] 받은 티커로 목록의 가격·등락률·거래대금을 바꾼다.
+    //   앞 B-13 브라우저/stream.ts#dispatch · 다음 없음(흐름 B의 끝)
     const off = stream.onTickers((items) => {
       const byMarket = new Map(items.map((t) => [t.market, t]))
       setMarkets((prev) =>
@@ -50,6 +54,8 @@ export function MarketList({ selected, onSelect, onLoaded }: Props) {
         }),
       )
     })
+    // [실시간 C-09] 다시 붙은 뒤 REST로 값을 다시 받는 곳(아래 설명).
+    //   앞 C-08 브라우저/stream.ts#connect onopen · 다음 C-10 브라우저/client.ts#getJson
     // 끊긴 동안 놓친 가격은 다시 붙은 뒤 목록을 새로 받아 맞춘다. 실패하면 다음 시세 갱신에 맡긴다.
     // 처음 받기가 실패해 오류가 떠 있었어도 여기서 받으면 목록이 돌아온다.
     const offReconnect = stream.onReconnect(() => {

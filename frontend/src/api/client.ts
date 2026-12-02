@@ -1,5 +1,7 @@
 import type { CandlePage, MarketDto, UnitCode } from './types'
 
+// [실시간 C-10] (구간 ⑤) REST 요청. fetch → nginx /api/ → 게이트웨이 라우트 → marketdata로 간다.
+//   앞 C-09 브라우저/CandleChart.tsx, MarketList.tsx의 onReconnect · 다음 C-10 nginx/nginx.conf location /api/
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url)
   if (!res.ok) throw new Error(`${url} → ${res.status}`)
