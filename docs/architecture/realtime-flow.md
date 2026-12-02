@@ -165,9 +165,43 @@ marketdata가 1초마다 바뀐 시세를 모아 게이트웨이로 보내고(�
 
 ### 흐름 E: 보고 있는 종목 알리기
 
-다음 차례에 채운다.
+다른 흐름과 방향이 반대다(구간 ④, 게이트웨이 → marketdata). 게이트웨이가 "지금 차트로 보고 있는 종목"을 10초마다 알리면, marketdata는 정합성 검사(업비트·바이낸스 캔들과 맞는지 다시 확인하는 일)를 그 종목부터 한다.
 
-## 4. 번호표 규칙
+| 번호표 | 일어나는 일 | 번호표가 있는 곳 |
+|---|---|---|
+| `[실시간 E-01]` | 10초마다 차트로 보는 종목(티커만 보는 것은 빼고)을 모아 `realtime.viewing.v1`로 낸다. 빈 목록도 보낸다 | gateway/ViewingPublisher.kt#publish, SubscriptionRegistry.kt#viewed |
+| `[실시간 E-02]` | (구간 ④) B-03 ~ B-05와 같은 `HttpEventTransport`가 marketdata로 POST 한다 | gateway/GatewayConfig.kt#eventPublisher, gateway/application.yml `events.subscribers`, backend/docker-compose.yml |
+| `[실시간 E-03]` | (구간 ④) marketdata가 받아 `ViewingTracker`에 게이트웨이별 최신 보고로 적는다 | marketdata/EventsController.kt#receive, event-bus/EventInbox.kt#accept, marketdata/Handlers.kt#ViewingHandler, marketdata/ViewingTracker.kt#update |
+| `[실시간 E-04]` | 정합성 검사 순서를 정할 때 보고 있는 종목을 맨 앞에 둔다 | marketdata/ViewingTracker.kt#viewed, marketdata/Reconciler.kt#runDue |
+
+알아 둘 사실:
+
+- **게이트웨이 여러 대.** 보고는 `gatewayId`(게이트웨이가 켜질 때 정하는 무작위 값)별로 따로 적는다. `viewed()`는 30초 안에 소식이 있던 게이트웨이들의 종목을 합친다. 게이트웨이가 죽으면 30초 뒤 그 보고는 빠진다.
+- **검사 순서.** `ReconcilePlanner.due`는 보고 있는 종목 → 24시간 거래대금 큰 순 → 짧은 단위 순으로 줄 세운다.
+
+## 4. 코드 밖에서 일어나는 일
+
+번호표는 그 동작을 정하는 설정 파일에 달았지만, 실제 동작은 nginx와 Tomcat 안에 있다. 근거와 기본값을 모아 둔다.
+
+| 어디서 | 무엇이 | 우리 값 | 근거 |
+|---|---|---|---|
+| nginx | 워커 수, 워커당 연결 칸 | `auto`(CPU 수), 1024 (이미지 기본, 우리 파일에 없음) | nginx 공식 패키지 `alpine/nginx.conf` |
+| nginx | 연결 칸에 게이트웨이 쪽 연결도 들어감 → 웹소켓 하나가 2칸 | — | nginx 문서 `worker_connections` |
+| nginx | 101 이후 터널: 프레임을 읽지 않고 바이트만 복사, 방향마다 버퍼 하나 | `proxy_buffer_size` 기본(메모리 페이지 1개) | nginx 1.28 `ngx_http_upstream_upgrade`, `ngx_http_upstream_process_upgraded` |
+| nginx | 터널 타이머: 게이트웨이 읽기 / 게이트웨이 쓰기 / 브라우저 쓰기 / 브라우저 읽기 | 1시간 / 1시간 / **60초(기본)** / 없음 | 같은 함수 |
+| Tomcat | 연결 칸이 있어야 accept, 칸이 차면 대기 줄 | 8192, 100 (Spring Boot 기본) | Tomcat 11.0.27 `Acceptor`(`countUpOrAwaitConnection`), Spring Boot 4.1.2 설정 메타데이터 |
+| Tomcat | 읽을 것이 생긴 연결을 실행기에 맡김 | 가상 스레드 | `spring.threads.virtual.enabled` |
+| Tomcat | 압축(permessage-deflate) 협상, 세션마다 압축기·해제기 | `client_max_window_bits=15` | Tomcat 11.0.27 `PerMessageDeflate`, 응답 헤더 실측 |
+| Tomcat | 블로킹 쓰기 제한 | 20초 (기본) | Tomcat 11.0.27 `websocket/Constants.DEFAULT_BLOCKING_SEND_TIMEOUT` |
+| Spring | `ConcurrentWebSocketSessionDecorator`는 다른 스레드가 보내는 중일 때만 5초·1MB 한도를 검사 | 세션마다 보내는 스레드가 하나라 사실상 안 쓰임 | Spring Framework 7.0.10 `sendMessage` |
+
+실측(로컬, M1 Pro): 연결 하나가 쓰는 메모리는 힙 약 127KB, 힙 밖(압축 상태) 약 88KB(연결만 열림)에서 약 267KB(시세가 흐름)였다.
+
+## 5. 개발 서버에서 다른 점
+
+`npm run dev`(http://localhost:5173)로 띄우면 nginx 자리에 Vite 프록시(`frontend/vite.config.ts`)가 선다. A-03, A-05, A-09, A-12, B-11, C-10, D-05처럼 nginx에 단 번호표의 단계를 개발 서버에서는 Vite가 한다. 타이머와 연결 칸 같은 nginx 설정은 개발 서버에는 해당하지 않는다.
+
+## 6. 번호표 규칙
 
 코드를 고칠 때 번호표도 함께 맞춘다.
 
@@ -179,3 +213,16 @@ marketdata가 1초마다 바뀐 시세를 모아 게이트웨이로 보내고(�
 - **행 번호는 쓰지 않는다.** 코드가 바뀌면 바로 틀어진다.
 - **함수 이름을 바꾸거나 단계를 옮기면** 번호표, 앞·다음 줄, 이 문서의 표를 함께 고친다. 두 단계 사이에 새 단계를 끼우면 뒤 번호를 밀지 않고 `B-09a`처럼 글자를 붙인다.
 - **주석 안에서 조심할 것.** Kotlin은 주석 안의 `/*`를 새 주석의 시작으로 보므로 KDoc에 `/api/**` 같은 경로를 쓰지 않는다. `docker-compose.yml`의 `>-` 아래 줄은 모두 값이라 거기에 `#` 주석을 넣지 않는다.
+
+## 7. 알려진 개선 거리
+
+번호표를 달며 찾은 것들이다. 코드에는 사실만 적고, 고칠 거리는 여기에만 모은다. 하나씩 따로 작업한다.
+
+| 거리 | 관련 번호표 | 지금 | 생각해 볼 방향 |
+|---|---|---|---|
+| nginx 연결 칸과 타이머를 우리 설정으로 적기 | A-03, D-05 | `worker_connections` 1024(웹소켓 하나가 2칸), 브라우저 쓰기 `send_timeout` 기본 60초가 파일에 없음 | 값을 명시하고, 칸을 올릴 때 `worker_rlimit_nofile`도 함께 |
+| 게이트웨이가 넘쳤을 때 멈춘 채 남지 않게 | A-04, B-10 | 힙 크기를 정하지 않음, OOM이면 응답 없는 프로세스로 남음, Tomcat 칸 8192 | `-XX:+ExitOnOutOfMemoryError`, 힙 크기 명시, `max-connections`를 힙 한도 아래로 |
+| 열린 세션 수 지표 | A-10, D-06 | 지금 몇 개가 열려 있는지 볼 지표가 없음 | 세션 수 게이지 |
+| 재시작 때 한꺼번에 다시 붙음 | C-07 | 첫 재연결이 0초라 모든 탭이 같은 순간에 붙음 | 첫 시도에도 짧은 무작위 대기 |
+| `/api`도 연결을 재사용 | C-10 | nginx → 게이트웨이가 HTTP/1.0, keepalive 없음 → 요청마다 새 TCP 연결 | `proxy_http_version 1.1`과 upstream `keepalive` |
+| 데코레이터 한도 정리 | B-09, B-10 | 5초·1MB 한도가 사실상 쓰이지 않음 | 빼거나, 실제로 쓰이게 바꾸기 |

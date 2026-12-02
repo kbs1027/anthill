@@ -20,7 +20,7 @@ data class Subscriber(val types: List<String>, val url: URI)
  * 스레드가 하나라 받는 곳별 순서가 지켜진다. 실패하면 처음 1번에 더해 [maxRetries]번 다시 보낸다
  * (200·400·800ms 쉼, 한 번에 5초 제한). 그래도 안 되면 버린 뒤 [onDropped]로 알린다. 큐에는 크기 제한이 없다.
  *
- * 실시간 흐름 지도: docs/architecture/realtime-flow.md (이 파일: B-03, B-04, B-05)
+ * 실시간 흐름 지도: docs/architecture/realtime-flow.md (이 파일: B-03, B-04, B-05. 흐름 E의 E-02도 이 코드로 보낸다)
  */
 class HttpEventTransport(
     private val producer: String,

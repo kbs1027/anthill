@@ -55,6 +55,8 @@ class Reconciler(
         val windows = outages.windows(Instant.EPOCH, now, source)
         val ends = activeEnds(source)
         val tasks = ArrayList<() -> Unit>()
+        // [실시간 E-04] 보고 있는 종목을 넘겨, ReconcilePlanner.due가 그 종목의 검사를 맨 앞에 두게 한다.
+        //   앞 E-04 marketdata/ViewingTracker.kt#viewed · 다음 없음(흐름 E의 끝)
         for (job in planner.due(now, ends, viewing.viewed(), tickers::amount24h)) {
             tasks += {
                 try {

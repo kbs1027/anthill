@@ -7,7 +7,7 @@ import com.anthill.contract.InstrumentId
  * 세션별 구독. 캔들은 (종목, 단위) 단위로, 티커는 전체 목록 하나로 구독한다.
  * 한 세션의 캔들 구독은 [maxPerSession]개까지(공개 서비스라 한 연결이 허브를 독차지하지 못하게).
  *
- * 실시간 흐름 지도: docs/architecture/realtime-flow.md (이 파일: A-13, D-03, D-06)
+ * 실시간 흐름 지도: docs/architecture/realtime-flow.md (이 파일: A-13, D-03, D-06, E-01)
  */
 class SubscriptionRegistry(private val maxPerSession: Int = 50) {
     private val lock = Any()
@@ -50,6 +50,8 @@ class SubscriptionRegistry(private val maxPerSession: Int = 50) {
 
     fun tickerSessions(): Set<String> = synchronized(lock) { tickers.toSet() }
 
+    // [실시간 E-01] 보고 있는 종목을 뽑는 곳(아래 설명).
+    //   앞 E-01 gateway/ViewingPublisher.kt#publish · 다음 E-02 gateway/GatewayConfig.kt#eventPublisher
     /** 지금 차트로 보고 있는 종목(티커 목록만 보는 것은 빼고). */
     fun viewed(): Set<InstrumentId> = synchronized(lock) { byKey.keys.mapTo(HashSet()) { it.first } }
 }

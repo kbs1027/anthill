@@ -81,6 +81,8 @@ services:
     image: anthill/edge-gateway:dev
     environment:
       ANTHILL_MARKETDATA_URL: http://marketdata-service:8081
+      # [실시간 E-02] 컨테이너 실행에서 realtime.* 이벤트를 받는 곳(marketdata-service:8081/internal/events)을 아래 JSON이 정한다.
+      #   앞 E-01 gateway/ViewingPublisher.kt#publish · 다음 E-03 marketdata/EventsController.kt#receive
       SPRING_APPLICATION_JSON: >-
         {"anthill":{"events":{"subscribers":[{"types":["realtime."],"url":"http://marketdata-service:8081/internal/events"}]}}}
     ports:

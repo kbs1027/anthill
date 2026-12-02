@@ -45,6 +45,8 @@ class GatewayConfig {
     @Bean
     fun clock(): Clock = Clock.systemUTC()
 
+    // [실시간 E-02] (구간 ④) 게이트웨이의 이벤트 전송. B-03 ~ B-05와 같은 HttpEventTransport가 realtime.* 이벤트를 marketdata로 POST 한다.
+    //   앞 E-01 gateway/ViewingPublisher.kt#publish · 다음 E-03 marketdata/EventsController.kt#receive
     @Bean
     fun eventPublisher(props: EventsProperties, clock: Clock, meter: MeterRegistry): EventPublisher =
         if (!props.enabled) {

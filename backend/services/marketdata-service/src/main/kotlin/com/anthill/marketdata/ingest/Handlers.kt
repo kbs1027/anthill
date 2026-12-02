@@ -74,6 +74,8 @@ class InstrumentHandler(private val instruments: InstrumentRepository, private v
     }
 }
 
+// [실시간 E-03] 보고 있는 종목 보고를 ViewingTracker에 넘긴다.
+//   앞 E-03 event-bus/EventInbox.kt#accept · 다음 E-03 marketdata/ViewingTracker.kt#update
 class ViewingHandler(private val viewing: ViewingTracker) : EventHandler<ViewingEvent> {
     override val type = EventTypes.REALTIME_VIEWING
     override val payloadType = ViewingEvent::class.java

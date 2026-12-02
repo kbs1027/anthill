@@ -21,6 +21,8 @@ anthill:
     max-subscriptions: 50
     # 이만큼 보낸 게 없는 연결에 ping을 보낸다. 브라우저는 3초 무소식이면 끊긴 것으로 보고 다시 연결한다.
     heartbeat-idle: 1s
+  # [실시간 E-02] (구간 ④) realtime.* 이벤트를 받는 곳(marketdata /internal/events). 컨테이너 실행에서는 backend/docker-compose.yml이 덮어쓴다.
+  #   앞 E-01 gateway/ViewingPublisher.kt#publish · 다음 E-03 marketdata/EventsController.kt#receive
   events.subscribers:
     - types: [ "realtime." ]
       url: http://localhost:8081/internal/events
