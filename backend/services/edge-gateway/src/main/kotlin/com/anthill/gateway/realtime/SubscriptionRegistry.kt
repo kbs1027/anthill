@@ -6,6 +6,8 @@ import com.anthill.contract.InstrumentId
 /**
  * 세션별 구독. 캔들은 (종목, 단위) 단위로, 티커는 전체 목록 하나로 구독한다.
  * 한 세션의 캔들 구독은 [maxPerSession]개까지(공개 서비스라 한 연결이 허브를 독차지하지 못하게).
+ *
+ * 실시간 흐름 지도: docs/architecture/realtime-flow.md (이 파일: A-13, D-03, D-06)
  */
 class SubscriptionRegistry(private val maxPerSession: Int = 50) {
     private val lock = Any()
@@ -25,6 +27,8 @@ class SubscriptionRegistry(private val maxPerSession: Int = 50) {
         byKey.getOrPut(key) { HashSet() } += session
     }
 
+    // [실시간 D-03] 캔들 구독 하나를 뺀다. 그 (종목, 단위)를 보는 세션이 남지 않으면 키도 지운다.
+    //   앞 D-03 gateway/StreamWebSocketHandler.kt#handleTextMessage · 다음 없음(구독 바꾸기의 끝)
     fun unsubscribe(session: String, i: InstrumentId, u: CandleUnit) = synchronized(lock) {
         val key = i to u
         bySession[session]?.remove(key)
@@ -35,6 +39,8 @@ class SubscriptionRegistry(private val maxPerSession: Int = 50) {
     //   앞 A-13 gateway/StreamWebSocketHandler.kt#handleTextMessage · 다음 없음(흐름 A의 끝)
     fun subscribeTickers(session: String) = synchronized(lock) { tickers += session }
 
+    // [실시간 D-06] 닫힌 세션의 구독을 모두 지운다.
+    //   앞 D-06 gateway/StreamWebSocketHandler.kt#forget · 다음 없음(흐름 D의 끝)
     fun remove(session: String) = synchronized(lock) {
         bySession.remove(session)?.forEach { key -> byKey[key]?.let { it.remove(session); if (it.isEmpty()) byKey.remove(key) } }
         tickers -= session

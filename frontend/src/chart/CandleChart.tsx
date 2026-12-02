@@ -219,6 +219,9 @@ export function CandleChart({ market, unit }: { market: string; unit: UnitCode }
     })
 
     void load()
+    // [실시간 D-01] 종목이나 단위를 바꾸면 React가 이 정리 함수를 부른다. 리스너를 떼고 옛 (종목, 단위) 구독을 푼다.
+    //   앞 없음(흐름 D의 시작. 사용자가 종목·단위를 바꿈) · 다음 D-02 브라우저/stream.ts#unsubscribe
+    //   이어서 새 (종목, 단위)로 이 효과가 다시 돌며 A-11로 새로 구독한다.
     return () => {
       cancelled = true
       offCandles()

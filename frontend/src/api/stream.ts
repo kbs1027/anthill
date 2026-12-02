@@ -42,7 +42,7 @@ const OPEN = 1
  * 다시 연결: 끊기면 첫 시도는 즉시 한다. 그것도 실패하면 1초→2초→…→30초에 무작위 편차(×0.5~1)를 섞어 기다린다.
  * 실패 횟수는 열린 뒤 첫 메시지를 받았을 때 0이 된다(받자마자 끊는 서버에 즉시 재시도를 끝없이 반복하지 않게).
  *
- * 실시간 흐름 지도: docs/architecture/realtime-flow.md (이 파일: A-01, A-02, A-11, B-12, B-13, C-03 ~ C-08)
+ * 실시간 흐름 지도: docs/architecture/realtime-flow.md (이 파일: A-01, A-02, A-11, B-12, B-13, C-03 ~ C-08, D-02, D-04)
  */
 export class StreamClient {
   private readonly url: string
@@ -91,6 +91,8 @@ export class StreamClient {
     this.send({ op: 'subscribe', market, unit })
   }
 
+  // [실시간 D-02] (구간 ①) 기억에서 빼고, 열려 있으면 {"op":"unsubscribe"}를 보낸다. 터널은 A-12와 같은 길로 넘긴다.
+  //   앞 D-01 브라우저/CandleChart.tsx 정리 함수 · 다음 D-03 gateway/StreamWebSocketHandler.kt#handleTextMessage
   unsubscribe(market: string, unit: UnitCode) {
     if (!this.subs.delete(`${market}|${unit}`)) return
     this.send({ op: 'unsubscribe', market, unit })
@@ -149,6 +151,9 @@ export class StreamClient {
     // 연결 중이면 그대로 둔다(5초 제한이 걸려 있다).
   }
 
+  // [실시간 D-04] 브라우저 쪽에서 닫는 경우. 탭을 닫거나 페이지를 옮기면 브라우저가 닫고, 다시 연결하기 전에는 discard가 닫는다.
+  //   앞 없음 · 다음 D-05 nginx/nginx.conf location = /ws
+  //   close()는 지금 앱 코드에서 부르지 않는다(테스트만 쓴다).
   close() {
     this.closed = true
     this.cancelWait()
@@ -223,6 +228,8 @@ export class StreamClient {
 
   // [실시간 C-07] 다시 연결하기 전에 옛 소켓을 버린다.
   //   앞 C-05 이 파일 checkStale, C-06 계기들 · 다음 C-07 이 파일 scheduleReconnect
+  // [실시간 D-04] 앱에서 소켓을 실제로 닫는 곳은 여기다(s.close).
+  //   앞 C-05, C-06 · 다음 D-05 nginx/nginx.conf location = /ws
   /** 지금 소켓을 버린다. 핸들러를 먼저 떼므로 늦게 오는 onclose·onmessage가 아무것도 하지 않는다. */
   private discard() {
     this.clearConnectTimer()

@@ -143,7 +143,25 @@ marketdata가 1초마다 바뀐 시세를 모아 게이트웨이로 보내고(�
 
 ### 흐름 D: 구독 바꾸기, 연결 닫기
 
-다음 차례에 채운다.
+두 갈래다. 차트에서 종목·단위를 바꾸면 옛 구독을 푼다(D-01 ~ D-03). 연결은 브라우저 쪽(D-04)이나 게이트웨이 쪽(D-07)에서 닫히고, nginx가 반대쪽도 닫으며(D-05), 게이트웨이가 그 세션을 잊는다(D-06).
+
+| 번호표 | 일어나는 일 | 번호표가 있는 곳 |
+|---|---|---|
+| `[실시간 D-01]` | 종목·단위를 바꾸면 차트의 정리 함수가 리스너를 떼고 옛 구독을 푼다 | 브라우저/CandleChart.tsx 정리 함수 |
+| `[실시간 D-02]` | (구간 ①) 기억에서 빼고 `{"op":"unsubscribe"}`를 보낸다 | 브라우저/stream.ts#unsubscribe |
+| `[실시간 D-03]` | 게이트웨이가 구독 목록에서 뺀다 | gateway/StreamWebSocketHandler.kt#handleTextMessage, SubscriptionRegistry.kt#unsubscribe |
+| `[실시간 D-04]` | 브라우저 쪽 닫힘: 탭 닫기·페이지 이동, 다시 연결 전 `discard` | 브라우저/stream.ts#close, #discard |
+| `[실시간 D-05]` | nginx는 한쪽이 닫히면 남은 것을 비우고 다른 쪽도 닫는다 | nginx/nginx.conf `location = /ws` |
+| `[실시간 D-06]` | 게이트웨이가 닫힘·전송 오류를 받으면 세션을 잊는다 | gateway/StreamWebSocketHandler.kt#handleTransportError, #afterConnectionClosed, SubscriptionRegistry.kt#remove |
+| `[실시간 D-07]` | 게이트웨이가 스스로 끊는다: 밀린 메시지 64개 초과, 쓰기 실패 | gateway/StreamWebSocketHandler.kt#drop |
+
+알아 둘 사실:
+
+- **구독을 바꾸는 순서.** React는 효과의 의존값(`market`, `unit`)이 바뀌면 옛 효과의 정리 함수(D-01)를 먼저 부르고, 새 값으로 효과를 다시 돌린다. 그래서 "옛 구독 풀기(D-02) → 새 구독(A-11)" 순서가 된다.
+- **`close()`는 앱에서 부르지 않는다.** `sharedStream()`은 탭이 살아 있는 동안 하나뿐이고 앱 코드는 `close()`를 부르지 않는다(테스트만 부른다). 앱이 실제로 소켓을 닫는 곳은 다시 연결하기 전의 `discard`다.
+- **nginx 터널의 기다림 한도.** 터널에는 타이머가 셋 있고, 모두 "막혀서 기다리는 동안"에만 돈다. 게이트웨이에서 읽기를 기다림 → `proxy_read_timeout`(1시간), 게이트웨이로 쓰기가 막힘 → `proxy_send_timeout`(1시간), **브라우저로 쓰기가 막힘 → `send_timeout`**(`proxy_`가 아니다. 우리 설정에 없어 기본 60초). 브라우저에서 읽기를 기다리는 타이머는 없다(nginx 1.28 `ngx_http_upstream_process_upgraded`).
+- **게이트웨이가 끊는 두 경우.** 보낼 줄에 64개 넘게 밀리면 `send`가 바로 끊는다(B-09). 쓰기가 막혀 Tomcat 블로킹 쓰기 제한(기본 20초)이 지나면 오류가 나고 끊는다(B-10). 끊을 때는 막힌 연결의 닫기도 막힐 수 있어 따로 가상 스레드에서 닫는다.
+- **브라우저는 어떻게 아나.** 어느 쪽에서 닫혔든 브라우저에는 `onclose`로 보이고, 흐름 C(C-06)로 이어져 다시 연결한다.
 
 ### 흐름 E: 보고 있는 종목 알리기
 
